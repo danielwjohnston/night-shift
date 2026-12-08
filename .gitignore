@@ -1,0 +1,11 @@
+# Godot's cache
+.godot/
+
+# Built games and old versions
+builds/
+previous_version/
+
+# Not part of the game
+synthwave_calc*.html
+verify_zen.gd.uid
+.claude/

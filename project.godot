@@ -1,0 +1,27 @@
+; Engine configuration file.
+; Original Godot project: Night Shift
+
+config_version=5
+
+[application]
+
+config/name="Night Shift"
+run/main_scene="res://Main.tscn"
+config/version="1.3.0"
+config/icon="res://icon.png"
+
+[display]
+
+window/size/viewport_width=1100
+window/size/viewport_height=680
+window/size/window_width_override=1100
+window/size/window_height_override=680
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.039, 0.012, 0.125, 1)
+textures/vram_compression/import_etc2_astc=true
