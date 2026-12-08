@@ -3,7 +3,7 @@ extends RefCounted
 ## The marks in the maps are explained in BlockLevel.gd.
 
 const ALL: Array[Dictionary] = [
-	{"chapter": "Blocks", "hint": "Lift the block, then use it as a step.", "fewest": 17, "map": """
+	{"chapter": "Blocks", "hint": "Lift the block, then use it as a step.", "fewest": 17, "path": "00003000322000000", "map": """
 ##################
 #................#
 #................#
@@ -12,7 +12,7 @@ const ALL: Array[Dictionary] = [
 #D.....#...b....<#
 ##################
 """},
-	{"chapter": "Blocks", "hint": "", "fewest": 21, "map": """
+	{"chapter": "Blocks", "hint": "", "fewest": 21, "path": "003000302030000302000", "map": """
 ####################
 #..................#
 #..................#
@@ -22,7 +22,7 @@ const ALL: Array[Dictionary] = [
 #####.######.#######
 ####################
 """},
-	{"chapter": "Blocks", "hint": "", "fewest": 29, "map": """
+	{"chapter": "Blocks", "hint": "", "fewest": 29, "path": "00300020203130311303222000000", "map": """
 ####################
 #..................#
 #..................#
@@ -33,7 +33,7 @@ const ALL: Array[Dictionary] = [
 #D.....#..b.b..b..<#
 ####################
 """},
-	{"chapter": "Gates", "hint": "Put a block on the plate to keep the laser off.", "fewest": 15, "map": """
+	{"chapter": "Gates", "hint": "Put a block on the plate to keep the laser off.", "fewest": 15, "path": "300320000000000", "map": """
 ################
 #.......G......#
 #.......G......#
@@ -41,7 +41,7 @@ const ALL: Array[Dictionary] = [
 #D......G..o.b<#
 ################
 """},
-	{"chapter": "Gates", "hint": "Press every plate at once. The laser burns up any block left in its way.", "fewest": 28, "map": """
+	{"chapter": "Gates", "hint": "Press every plate at once. The laser burns up any block left in its way.", "fewest": 28, "path": "0000031300000311113000000000", "map": """
 #################
 #...G...........#
 #...G...........#
@@ -53,7 +53,7 @@ const ALL: Array[Dictionary] = [
 #D..Gb...b.oo..<#
 #################
 """},
-	{"chapter": "Gates", "hint": "", "fewest": 47, "map": """
+	{"chapter": "Gates", "hint": "", "fewest": 47, "path": "11111112113023111300200000311130031112111111111", "map": """
 ####################
 #.............G....#
 #.............G....#
@@ -65,7 +65,7 @@ const ALL: Array[Dictionary] = [
 ###oo....#..bbG...D#
 ####################
 """},
-	{"chapter": "Power", "hint": "The door has no power. Put the pink power cell in the socket.", "fewest": 15, "map": """
+	{"chapter": "Power", "hint": "The door has no power. Put the pink power cell in the socket.", "fewest": 15, "path": "003000000320000", "map": """
 ################
 #..............#
 #..............#
@@ -73,7 +73,7 @@ const ALL: Array[Dictionary] = [
 #D...S.....B..<#
 ################
 """},
-	{"chapter": "Power", "hint": "", "fewest": 26, "map": """
+	{"chapter": "Power", "hint": "", "fewest": 26, "path": "12113111323000311211111111", "map": """
 ###################
 #.................#
 #.................#
@@ -85,7 +85,7 @@ const ALL: Array[Dictionary] = [
 #####Sb...#########
 ###################
 """},
-	{"chapter": "Power", "hint": "", "fewest": 47, "map": """
+	{"chapter": "Power", "hint": "", "fewest": 47, "path": "00000003003220003111113031230131031302203200000", "map": """
 #####################
 #...................#
 #...................#
@@ -97,7 +97,7 @@ const ALL: Array[Dictionary] = [
 #########..B...######
 #####################
 """},
-	{"chapter": "Belts", "hint": "You cannot walk against the belt. Step on the switch to stop it.", "fewest": 17, "map": """
+	{"chapter": "Belts", "hint": "You cannot walk against the belt. Step on the switch to stop it.", "fewest": 17, "path": "11111000000000000", "map": """
 ################
 #..............#
 #..............#
@@ -106,7 +106,7 @@ const ALL: Array[Dictionary] = [
 ####))))########
 ################
 """},
-	{"chapter": "Belts", "hint": "", "fewest": 30, "map": """
+	{"chapter": "Belts", "hint": "", "fewest": 30, "path": "000001303201111300232200000000", "map": """
 ####################
 #..................#
 #..................#
@@ -118,7 +118,7 @@ const ALL: Array[Dictionary] = [
 #D..#######...bb####
 ####################
 """},
-	{"chapter": "Belts", "hint": "", "fewest": 32, "map": """
+	{"chapter": "Belts", "hint": "", "fewest": 32, "path": "03001103223023103000031302322200", "map": """
 ##################
 #................#
 #................#
@@ -130,7 +130,7 @@ const ALL: Array[Dictionary] = [
 ##################
 ##################
 """},
-	{"chapter": "Timing", "hint": "The bridge blinks as you move. X waits a beat. Step on just before it lights.", "fewest": 14, "map": """
+	{"chapter": "Timing", "hint": "The bridge blinks as you move. X waits a beat. Step on just before it lights.", "fewest": 14, "path": "00000040000000", "map": """
 ################
 #..............#
 #..............#
@@ -141,7 +141,7 @@ const ALL: Array[Dictionary] = [
 ######..########
 ################
 """},
-	{"chapter": "Timing", "hint": "The two halves take turns.", "fewest": 24, "map": """
+	{"chapter": "Timing", "hint": "The two halves take turns.", "fewest": 24, "path": "010113111113231111113121", "map": """
 ####################
 #..................#
 #..................#
@@ -153,7 +153,7 @@ const ALL: Array[Dictionary] = [
 ###########....#####
 ####################
 """},
-	{"chapter": "Timing", "hint": "", "fewest": 37, "map": """
+	{"chapter": "Timing", "hint": "", "fewest": 37, "path": "0302310302200031121030400000313103220", "map": """
 ################
 #..............#
 #..............#
@@ -165,7 +165,7 @@ const ALL: Array[Dictionary] = [
 ###.bb#..#######
 ################
 """},
-	{"chapter": "Cracks", "hint": "Cracked floor breaks when you step off it. Take everything you need with you.", "fewest": 15, "map": """
+	{"chapter": "Cracks", "hint": "Cracked floor breaks when you step off it. Take everything you need with you.", "fewest": 15, "path": "030000000322000", "map": """
 ################
 #..............#
 #..............#
@@ -177,7 +177,7 @@ const ALL: Array[Dictionary] = [
 #######..#######
 ################
 """},
-	{"chapter": "Cracks", "hint": "", "fewest": 30, "map": """
+	{"chapter": "Cracks", "hint": "", "fewest": 30, "path": "111131223013121303121303013121", "map": """
 #################
 #...............#
 #...............#
@@ -189,7 +189,7 @@ const ALL: Array[Dictionary] = [
 #########...#####
 #################
 """},
-	{"chapter": "Cracks", "hint": "", "fewest": 36, "map": """
+	{"chapter": "Cracks", "hint": "", "fewest": 36, "path": "020003032303110302003130203131030200", "map": """
 ###################
 #.................#
 #.................#
@@ -201,7 +201,7 @@ const ALL: Array[Dictionary] = [
 ####.#..###########
 ###################
 """},
-	{"chapter": "Portals", "hint": "Step into one ring and you come out of the other.", "fewest": 8, "map": """
+	{"chapter": "Portals", "hint": "Step into one ring and you come out of the other.", "fewest": 8, "path": "00000000", "map": """
 ################
 #..............#
 #D...T.........#
@@ -211,7 +211,7 @@ const ALL: Array[Dictionary] = [
 #######...T...<#
 ################
 """},
-	{"chapter": "Portals", "hint": "Blocks go through the rings too.", "fewest": 22, "map": """
+	{"chapter": "Portals", "hint": "Blocks go through the rings too.", "fewest": 22, "path": "1111103032313030132211", "map": """
 ################
 #..............#
 #..............#
@@ -223,7 +223,7 @@ const ALL: Array[Dictionary] = [
 #>....T.########
 ################
 """},
-	{"chapter": "Portals", "hint": "", "fewest": 41, "map": """
+	{"chapter": "Portals", "hint": "", "fewest": 41, "path": "11101113132300000311113000021303013221111", "map": """
 ###################
 #.................#
 #.................#
@@ -235,7 +235,7 @@ const ALL: Array[Dictionary] = [
 #>..T..b.b#########
 ###################
 """},
-	{"chapter": "Springs", "hint": "A spring throws you up and one step ahead, the way you are facing.", "fewest": 12, "map": """
+	{"chapter": "Springs", "hint": "A spring throws you up and one step ahead, the way you are facing.", "fewest": 12, "path": "000000000000", "map": """
 ################
 #..............#
 #D.............#
@@ -244,7 +244,7 @@ const ALL: Array[Dictionary] = [
 #######j......<#
 ################
 """},
-	{"chapter": "Springs", "hint": "With a block in your hands you only jump half as high.", "fewest": 26, "map": """
+	{"chapter": "Springs", "hint": "With a block in your hands you only jump half as high.", "fewest": 26, "path": "11131230131221303013221111", "map": """
 ##################
 #................#
 #...............D#
@@ -256,7 +256,7 @@ const ALL: Array[Dictionary] = [
 #>...bb.bb.#######
 ##################
 """},
-	{"chapter": "Springs", "hint": "", "fewest": 47, "map": """
+	{"chapter": "Springs", "hint": "", "fewest": 47, "path": "13132313001312301313231113020001312113121111111", "map": """
 #####################
 #...................#
 #...................#
@@ -268,7 +268,7 @@ const ALL: Array[Dictionary] = [
 #####################
 #####################
 """},
-	{"chapter": "Light", "hint": "Put the prism under the receiver. It bends the beam up, and the light makes a bridge.", "fewest": 15, "map": """
+	{"chapter": "Light", "hint": "Put the prism under the receiver. It bends the beam up, and the light makes a bridge.", "fewest": 15, "path": "003000320000000", "map": """
 ################
 #..............#
 #.......R......#
@@ -280,7 +280,7 @@ const ALL: Array[Dictionary] = [
 ####..##########
 ################
 """},
-	{"chapter": "Light", "hint": "", "fewest": 29, "map": """
+	{"chapter": "Light", "hint": "", "fewest": 29, "path": "00300300031230130003220000000", "map": """
 #####################
 #...................#
 #........R..........#
@@ -292,7 +292,7 @@ const ALL: Array[Dictionary] = [
 ####...##############
 #####################
 """},
-	{"chapter": "Light", "hint": "", "fewest": 46, "map": """
+	{"chapter": "Light", "hint": "", "fewest": 46, "path": "0300322311303123013103130220031313030003220000", "map": """
 ###################
 #.................#
 #.................#
@@ -304,7 +304,39 @@ const ALL: Array[Dictionary] = [
 #D#..##############
 ###################
 """},
-	{"chapter": "Overtime", "hint": "", "fewest": 44, "map": """
+	{"chapter": "Coating", "hint": "The tube coats the block you carry. Hold it over your head to walk through the laser.", "fewest": 14, "path": "03000000000000", "map": """
+################
+#....G.........#
+#....G.........#
+#....G.........#
+#D...G...U..b.<#
+################
+"""},
+	{"chapter": "Coating", "hint": "A coat lasts three moves in the laser. Only the newest coat holds.", "fewest": 27, "path": "131111321313031113031223121", "map": """
+##################
+#..........G.....#
+#..........G.....#
+#..........G.....#
+#>.b.......G.....#
+####...U.b.G.....#
+##########.G....D#
+##########.G.#.###
+##########.G.#.###
+##################
+"""},
+	{"chapter": "Coating", "hint": "", "fewest": 46, "path": "0300030130000311130311300202313023231303020000", "map": """
+###################
+#...G.............#
+#...G.............#
+#...G.............#
+#...G.............#
+#...G.........Ub.<#
+#...Gb........#####
+#...##.......b#####
+#D..##.......b#####
+###################
+"""},
+	{"chapter": "Overtime", "hint": "", "fewest": 44, "path": "00013103230031303131032230031110302030200000", "map": """
 ###################
 #.................#
 #.................#
@@ -315,7 +347,7 @@ const ALL: Array[Dictionary] = [
 #D..b##.##..b..b###
 ###################
 """},
-	{"chapter": "Overtime", "hint": "", "fewest": 46, "map": """
+	{"chapter": "Overtime", "hint": "", "fewest": 46, "path": "0300302030313000231030313003013031303131032220", "map": """
 ###################
 #.................#
 #.................#
@@ -327,7 +359,7 @@ const ALL: Array[Dictionary] = [
 ###....############
 ###################
 """},
-	{"chapter": "Overtime", "hint": "", "fewest": 63, "map": """
+	{"chapter": "Overtime", "hint": "", "fewest": 63, "path": "030023030313030131031303013103013031312031230231303131032222000", "map": """
 ##################
 #................#
 #................#
@@ -339,7 +371,7 @@ const ALL: Array[Dictionary] = [
 ######...b########
 ##################
 """},
-	{"chapter": "Overtime", "hint": "", "fewest": 77, "map": """
+	{"chapter": "Overtime", "hint": "", "fewest": 77, "path": "00302130302130300312130003122113000002031122300203113020030130313031310322200", "map": """
 ####################
 #..................#
 #..................#
@@ -351,7 +383,7 @@ const ALL: Array[Dictionary] = [
 ####....############
 ####################
 """},
-	{"chapter": "Overtime", "hint": "", "fewest": 97, "map": """
+	{"chapter": "Overtime", "hint": "", "fewest": 97, "path": "0302023130200231030031213000031230313120313022231103130313030132221130000031230313120313022230200", "map": """
 ####################
 #..................#
 #..................#

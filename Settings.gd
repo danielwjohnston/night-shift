@@ -12,6 +12,7 @@ var graphics := 2 # low, medium, high
 var crt := false
 var sound := 70 # per cent
 var music := 40
+var full_speed := false # autopilot: as fast as the computer can
 var warnings := true # say so when the level can no longer be solved
 
 
@@ -46,4 +47,4 @@ func apply_display() -> void:
 
 
 func _names() -> Array[String]:
-	return ["fullscreen", "vsync", "fps_limit", "show_fps", "graphics", "crt", "sound", "music", "warnings"]
+	return ["fullscreen", "vsync", "fps_limit", "show_fps", "graphics", "crt", "sound", "music", "warnings", "full_speed"]

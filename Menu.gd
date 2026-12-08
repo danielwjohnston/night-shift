@@ -16,6 +16,7 @@ const CONTROLS := [
 	["Restart the level", "R", "Y"],
 	["Next, previous level", "N,  P", "RB,  LB"],
 	["Autopilot", "Z", "Back"],
+	["Autopilot at full speed", "F", ""],
 	["Menu", "Esc", "Start"],
 	["Full screen", "F11  or  Alt + Enter", ""],
 	["FPS counter", "F3", ""],
@@ -68,6 +69,7 @@ func _items() -> Array[Dictionary]:
 				{"text": "Sound effects", "value": "%d%%" % settings.sound, "change": func(by: int) -> void: settings.sound = clampi(settings.sound + by * 10, 0, 100)},
 				{"text": "Music", "value": "%d%%" % settings.music, "change": func(by: int) -> void: settings.music = clampi(settings.music + by * 10, 0, 100)},
 				{"text": "Warn when stuck", "value": _on_off(settings.warnings), "change": func(_by: int) -> void: settings.warnings = not settings.warnings},
+				{"text": "Autopilot speed", "value": "Full" if settings.full_speed else "Normal", "change": func(_by: int) -> void: settings.full_speed = not settings.full_speed},
 			]
 		"levels":
 			for number in range(1, Levels.ALL.size() + 1):
@@ -104,7 +106,7 @@ func command(name: String) -> void:
 		"down":
 			selected = posmod(selected + 1, items.size())
 		"left", "right":
-			if page == "levels": # five columns
+			if page == "levels": # six columns
 				selected = clampi(selected + (7 if name == "right" else -7), 0, items.size() - 1)
 			elif items[selected].has("change"):
 				_change(items[selected], 1 if name == "right" else -1)
@@ -147,8 +149,8 @@ func point_at(at: Vector2, clicked: bool) -> void:
 
 func _panel_rect() -> Rect2:
 	var size: Vector2 = {
-		"pause": Vector2(420, 400), "settings": Vector2(560, 576),
-		"levels": Vector2(1000, 518), "controls": Vector2(800, 552),
+		"pause": Vector2(420, 400), "settings": Vector2(560, 622),
+		"levels": Vector2(1000, 518), "controls": Vector2(800, 584),
 	}[page]
 	return Rect2(Vector2(550, 340) - size / 2.0, size)
 
@@ -160,8 +162,8 @@ func _item_rect(index: int, count: int) -> Rect2:
 	if page == "levels":
 		@warning_ignore("integer_division")
 		var column := index / 7
-		var width := (panel.size.x - 40) / 5.0
-		return Rect2(panel.position.x + column * (width + 10), panel.position.y + (index % 7) * ROW, width, 38)
+		var width := (panel.size.x - 40) / 6.0
+		return Rect2(panel.position.x + column * (width + 8), panel.position.y + (index % 7) * ROW, width, 38)
 	return Rect2(panel.position.x, panel.position.y + index * ROW, panel.size.x, 38)
 
 
@@ -195,7 +197,7 @@ func _draw() -> void:
 			continue
 		Neon.button(self, font, rect, "", 18, lit)
 		var colour := Color("#ffa6d8") if lit else Neon.TEXT
-		draw_string(font, rect.position + Vector2(16, 25), item.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, colour)
+		draw_string(font, rect.position + Vector2(12 if item.has("number") else 16, 25), item.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17 if item.has("number") else 18, colour)
 		if item.has("value"):
 			var half := rect.size.x / 2.0
 			draw_string(font, rect.position + Vector2(half, 25), "‹   %s   ›" % item.value, HORIZONTAL_ALIGNMENT_CENTER, half, 18, Neon.CYAN)

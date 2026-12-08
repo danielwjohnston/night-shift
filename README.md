@@ -2,7 +2,7 @@
 
 A synthwave block puzzle. Carry blocks, build steps and reach the door before the night is over.
 
-The first 32 levels teach one idea at a time: blocks, laser gates, power cells, conveyor belts, blinking bridges, cracked floors, portals, springs and light beams. After those, the game makes new levels for as long as you like. Each one is solved by the game before you see it, so there is always a way out.
+The first 35 levels teach one idea at a time: blocks, laser gates, power cells, conveyor belts, blinking bridges, cracked floors, portals, springs, light beams and coated blocks. After those, the game makes new levels for as long as you like. Each one is solved by the game before you see it, so there is always a way out.
 
 ## Play
 
@@ -18,6 +18,7 @@ Open the project in [Godot 4.7](https://godotengine.org) and press F5. There are
 | Restart the level | R | Y |
 | Next, previous level | N, P | RB, LB |
 | Autopilot | Z | Back |
+| Autopilot at full speed | F | |
 | Menu | Esc | Start |
 | Full screen | F11 or Alt + Enter | |
 | FPS counter | F3 | |
@@ -29,7 +30,7 @@ The autopilot always takes the fewest moves possible.
 | File | What it does |
 |---|---|
 | `BlockLevel.gd` | The rules, and the solver |
-| `Levels.gd` | The 32 fixed levels |
+| `Levels.gd` | The 35 fixed levels |
 | `LevelMaker.gd` | Makes the endless levels |
 | `Main.gd` | Playing, saving and drawing |
 | `Menu.gd`, `Settings.gd` | The menu and its choices |

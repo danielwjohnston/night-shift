@@ -18,6 +18,7 @@ const EFFECTS := {
 }
 const MUSIC: AudioStreamWAV = preload("res://sounds/music.wav")
 
+var quiet := false # no effects, only music
 var players := {}
 var music := AudioStreamPlayer.new()
 
@@ -37,7 +38,8 @@ func _ready() -> void:
 
 
 func play(effect: String) -> void:
-	players[effect].play()
+	if not quiet:
+		players[effect].play()
 
 
 func set_volumes(sound_percent: int, music_percent: int) -> void:

@@ -4,11 +4,11 @@ extends RefCounted
 
 const BlockLevel := preload("res://BlockLevel.gd")
 const ROWS := 10
-const FEATURES: Array[String] = ["gate", "power", "belt", "bridge", "crack", "teleport", "spring", "light"]
+const FEATURES: Array[String] = ["gate", "power", "belt", "bridge", "crack", "teleport", "spring", "light", "coat"]
 
 var cancelled := false
 var hurry := false # someone is waiting: the best level so far will do
-var first_look := 8000 # most new maps are hopeless, so they get less time
+var first_look := 5000 # most new maps are hopeless, so they get less time
 var search_limit := 60000 # positions to look at before giving up on a map
 var improving := 0.7 # how often to change the best map so far instead of making a new one
 var random := RandomNumberGenerator.new()
@@ -25,14 +25,16 @@ func make(number: int) -> Dictionary:
 		@warning_ignore("integer_division")
 		for i in clampi(1 + (number - 1) / 8, 1, 2):
 			features.append(pool.pop_at(random.randi_range(0, pool.size() - 1)))
-			if features[-1] in ["power", "light"]: # a level has room for one special block
-				pool.erase("light" if features[-1] == "power" else "power")
+			for group: Array in [["power", "light", "coat"], ["gate", "coat"]]: # one special block, one kind of laser
+				if features[-1] in group:
+					for feature: String in group:
+						pool.erase(feature)
 	seconds = 6.0 + minf(number, 50) * 0.5 # long solutions are harder to find
 	return find(features, mini(22 + number, 60) + random.randi_range(-3, 5))
 
 
 ## Looks for a level with these features that takes about `target` moves.
-## Returns {"map": text, "fewest": moves}, or an empty dictionary if cancelled.
+## Returns {"map": text, "fewest": moves, "path": the moves as digits}, or an empty dictionary if cancelled.
 func find(features: Array[String], target: int) -> Dictionary:
 	var best := {}
 	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
@@ -47,28 +49,30 @@ func find(features: Array[String], target: int) -> Dictionary:
 		var level := BlockLevel.new()
 		if not map or not level.parse(map):
 			continue
-		var solution := level.solve(level.start, first_look if fresh else search_limit)
-		if solution.is_empty() or solution.lifts < 2:
+		var deepest := 1000 if best.is_empty() else target + absi(best.fewest - target) - 1 # anything longer is no better
+		var solution := level.solve(level.start, first_look if fresh else search_limit, deepest)
+		if solution.is_empty() or solution.lifts < (2 if features.is_empty() else 1) or solution.path.size() < 18:
 			continue
 		var moves: int = solution.path.size()
 		if not best.is_empty() and absi(moves - target) >= absi(best.fewest - target):
 			continue
 		if not _machinery_matters(map, features, moves):
 			continue
-		best = {"map": map, "fewest": moves}
+		best = {"map": map, "fewest": moves, "path": BlockLevel.path_text(solution.path)}
 		if absi(moves - target) <= 3:
 			break
 	if cancelled:
 		return {}
 	if random.randf() < 0.5:
 		best.map = _mirror(best.map)
+		best.path = best.path.replace("0", "x").replace("1", "0").replace("x", "1") # left and right
 	return best
 
 
-## The machinery must change the solution, not just be there. (Gates and sockets are always needed.)
+## The machinery must change the solution, not just be there. (Gates, sockets and tubes are always needed.)
 func _machinery_matters(map: String, features: Array[String], moves: int) -> bool:
 	for feature in features:
-		if feature in ["gate", "power"]:
+		if feature in ["gate", "power", "coat"]:
 			continue
 		var helps := feature in ["teleport", "spring"] # the others are in the way
 		var plain := map
@@ -76,8 +80,8 @@ func _machinery_matters(map: String, features: Array[String], moves: int) -> boo
 			plain = plain.replace(mark, "." if helps else "#")
 		var level := BlockLevel.new()
 		level.parse(plain)
-		var solution := level.solve(level.start, search_limit)
-		if not solution.is_empty() and (solution.path.size() - moves if helps else moves - solution.path.size()) < 3:
+		# With it gone, the level must take at least three moves more, or three fewer
+		if level.solve(level.start, search_limit, moves + 2 if helps else moves - 3).is_empty() != helps:
 			return false
 	return true
 
@@ -179,13 +183,18 @@ func _random_map(features: Array[String]) -> String:
 	_put(rows, 1, "D")
 	_put(rows, width - 2, "<")
 
-	if "gate" in features:
+	if "gate" in features or "coat" in features:
 		var gate := _column(4, width - 8)
 		if gate == 0:
 			return ""
 		for y in range(1, ROWS - ground[gate]):
 			rows[y][gate] = "G"
-		for i in random.randi_range(1, 2):
+		if "coat" in features:
+			var tube := _column(gate + 2, width - 4)
+			if tube == 0:
+				return ""
+			_put(rows, tube, "U")
+		for i in (random.randi_range(1, 2) if "gate" in features else 0):
 			var plate := _column(gate + 2, width - 4)
 			if plate == 0:
 				return ""
@@ -231,7 +240,7 @@ func _move_blocks(map: String) -> String:
 
 ## How many ordinary blocks there is room for.
 func _most_blocks(map: String) -> int:
-	return BlockLevel.MAX_BLOCKS - int("B" in map or "M" in map) - int("c" in map)
+	return BlockLevel.MAX_BLOCKS - int("B" in map or "M" in map or "U" in map) - int("c" in map)
 
 
 ## A pit with level ground on both sides.

@@ -11,6 +11,7 @@ const SAVE_PATH := "user://progress.cfg"
 const KEPT_LEVELS := 20 # endless levels you can go back to
 const STEP_TIME := 0.13
 const ZEN_STEP_TIME := 0.26
+const RACE_MOVES := 4 # moves for every frame at full speed
 
 const PLAY_AREA := Rect2(30, 112, 1040, 452)
 const HORIZON := 462.0
@@ -21,7 +22,7 @@ const MENU_BUTTON := Rect2(910, 40, 120, 35)
 const KEYS := {
 	KEY_LEFT: "left", KEY_A: "left", KEY_RIGHT: "right", KEY_D: "right", KEY_UP: "up", KEY_W: "up",
 	KEY_DOWN: "down", KEY_S: "down", KEY_E: "use", KEY_SPACE: "use", KEY_ENTER: "accept", KEY_KP_ENTER: "accept",
-	KEY_U: "undo", KEY_BACKSPACE: "undo", KEY_R: "restart", KEY_N: "next", KEY_P: "previous", KEY_Z: "autopilot", KEY_X: "wait",
+	KEY_U: "undo", KEY_BACKSPACE: "undo", KEY_R: "restart", KEY_N: "next", KEY_P: "previous", KEY_Z: "autopilot", KEY_X: "wait", KEY_F: "full speed",
 	KEY_ESCAPE: "menu", KEY_F3: "fps", KEY_F11: "fullscreen",
 }
 const PAD := {
@@ -52,6 +53,7 @@ const RIGHT_RIDGES := [
 	[262, 98, 260, 136, 210, 160], [262, 98, 290, 142, 280, 160]]
 
 const LIGHT := Color("#ffe95c") # the beam and its bridges
+const COATING := Color("#f1ecff")
 const RING := Color("#5dffa8")
 const SPRING := Color("#c8ff5c")
 
@@ -73,8 +75,16 @@ var solver := Thread.new() # long solutions would make the game stutter
 var solver_level: BlockLevel
 var solver_from := 0
 
-var maker := LevelMaker.new()
-var maker_thread := Thread.new()
+var racing := false # the autopilot is at full speed
+var race_moves := 0
+var race_levels := 0
+var race_second := 0.0 # counts up to one, for the speed
+var race_count := 0
+var race_speed := 0
+var known_path := PackedByteArray() # this level's solution, if it came with one
+
+var makers: Array[LevelMaker] = []
+var maker_threads: Array[Thread] = []
 var ready_levels: Array[Dictionary] = []
 var waiting_for := 0 # the level to go to once one has been made
 
@@ -118,7 +128,10 @@ func _ready() -> void:
 	menu.game = self
 	effects.game = self
 	hud.draw.connect(_draw_hud)
-	maker.random.randomize()
+	for i in clampi(OS.get_processor_count() - 2, 1, 5): # more would only get in each other's way
+		makers.append(LevelMaker.new())
+		makers[i].random.randomize()
+		maker_threads.append(Thread.new())
 	settings.load_file()
 	settings.apply_display()
 	_apply_graphics()
@@ -130,15 +143,18 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	maker.cancelled = true
+	for maker in makers:
+		maker.cancelled = true
 	if solver.is_started():
 		solver_level.cancelled = true
 		solver.wait_to_finish()
-	if maker_thread.is_started():
-		maker_thread.wait_to_finish()
+	for thread in maker_threads:
+		if thread.is_started():
+			thread.wait_to_finish()
 
 
 func _process(delta: float) -> void:
+	_update_race(delta)
 	_stock_levels()
 	_repeat_held(delta)
 	mouse_still += delta
@@ -156,10 +172,18 @@ func _process(delta: float) -> void:
 	_check_stuck(delta)
 	if not history.is_empty() and not level.won(state) and get_window().has_focus():
 		play_time += delta # starts with the first move
-	if zen and not waiting_for:
+	if zen:
 		zen_wait -= delta
-		if zen_wait <= 0.0:
+		for i in (RACE_MOVES if racing else 1):
+			if waiting_for or zen_wait > 0.0:
+				break
+			var was := number
 			_zen_step()
+			if level.won(state) or number != was: # let every level be seen
+				break
+		if racing:
+			before = state
+			change = _compare()
 
 
 ## Centres the game and stretches the scenery to fill any window shape.
@@ -184,6 +208,8 @@ func _apply_graphics() -> void:
 
 func settings_changed() -> void:
 	settings.apply_display()
+	if racing:
+		_free_frames()
 	_apply_graphics()
 	sound.set_volumes(settings.sound, settings.music)
 	settings.save_file()
@@ -193,14 +219,44 @@ func settings_changed() -> void:
 # ---------- Levels ----------
 
 
-## Keeps three new levels in hand, made on another thread so that the game never stutters.
+## At full speed the autopilot makes a few moves for every frame, and nothing holds the frames back.
+func _update_race(delta: float) -> void:
+	var race: bool = zen and settings.full_speed and not menu.visible
+	if race != racing:
+		racing = race
+		sound.quiet = race
+		if race:
+			_free_frames()
+			zen_wait = 0.0
+			route.clear()
+			effects.clear()
+		else:
+			settings.apply_display()
+	race_second += delta
+	if race_second >= 1.0:
+		race_speed = roundi(race_count / race_second)
+		race_count = 0
+		race_second = 0.0
+
+
+func _free_frames() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+
+
+## Keeps new levels in hand, made on other threads so that the game never stutters.
 func _stock_levels() -> void:
-	maker.hurry = waiting_for != 0
-	if maker_thread.is_started() and not maker_thread.is_alive():
-		ready_levels.append(maker_thread.wait_to_finish())
-	if not maker_thread.is_started() and ready_levels.size() < 3:
-		var made := latest_endless() - Levels.ALL.size() if not endless.is_empty() else 0
-		maker_thread.start(maker.make.bind(made + ready_levels.size() + 1))
+	var busy := 0
+	for i in makers.size():
+		makers[i].hurry = waiting_for != 0
+		if maker_threads[i].is_started() and not maker_threads[i].is_alive():
+			ready_levels.append(maker_threads[i].wait_to_finish())
+		busy += int(maker_threads[i].is_started())
+	var made := latest_endless() - Levels.ALL.size() if not endless.is_empty() else 0
+	for i in (makers.size() if racing else 1):
+		if not maker_threads[i].is_started() and ready_levels.size() + busy < (makers.size() * 2 if racing else 3):
+			busy += 1
+			maker_threads[i].start(makers[i].make.bind(made + ready_levels.size() + busy))
 	if waiting_for and not ready_levels.is_empty() and not menu.visible:
 		go_to(waiting_for)
 
@@ -233,6 +289,7 @@ func go_to(wanted: int) -> void:
 	level.parse(entry.map)
 	fewest = entry.fewest
 	hint = entry.get("hint", "")
+	known_path = BlockLevel.path_from(str(entry.get("path", "")))
 	_set_sky()
 	_restart()
 	_fit_level()
@@ -248,7 +305,7 @@ func _set_sky() -> void:
 		sky = {
 			"Blocks": [0.0, "7 PM", "Clear"], "Gates": [1.0, "9 PM", "Clear"], "Power": [1.5, "10 PM", "Rain"],
 			"Belts": [2.0, "Midnight", "Fog"], "Timing": [2.4, "1 AM", "Storm"], "Cracks": [2.7, "2 AM", "Clear"],
-			"Portals": [3.0, "3 AM", "Rain"], "Springs": [3.3, "4 AM", "Clear"], "Light": [3.6, "5 AM", "Fog"], "Overtime": [4.0, "6 AM", "Clear"],
+			"Portals": [3.0, "3 AM", "Rain"], "Springs": [3.3, "4 AM", "Clear"], "Light": [3.6, "5 AM", "Fog"], "Coating": [3.8, "5:30 AM", "Rain"], "Overtime": [4.0, "6 AM", "Clear"],
 		}[Levels.ALL[number - 1].chapter]
 	else:
 		@warning_ignore("integer_division")
@@ -265,7 +322,7 @@ func _move_sky(delta: float) -> void:
 	stage = move_toward(stage, stage_wanted, delta * maxf(0.4, absf(stage - stage_wanted)))
 	fog = move_toward(fog, {"Fog": 1.0, "Storm": 0.45, "Rain": 0.35}.get(weather, 0.0) if settings.graphics else 0.0, delta * 0.5)
 	flash = move_toward(flash, 0.0, delta * 1.6)
-	if weather == "Storm" and settings.graphics:
+	if weather == "Storm" and settings.graphics and not racing:
 		lightning -= delta
 		if lightning <= 0.0:
 			lightning = randf_range(7.0, 16.0)
@@ -294,7 +351,7 @@ func _restart() -> void:
 	_settle()
 	history.clear()
 	zen_path.clear()
-	zen_wait = 0.9 # a short look at the level before setting off
+	zen_wait = 0.0 if racing else 0.9 # a short look at the level before setting off
 	status_text = "Autopilot is solving this one." if zen else hint if hint else "Build your way to the door."
 
 
@@ -338,7 +395,7 @@ func _check_stuck(delta: float) -> void:
 
 func _save_progress() -> void:
 	var file := ConfigFile.new()
-	file.set_value("progress", "version", 3)
+	file.set_value("progress", "version", 4)
 	file.set_value("progress", "level", number)
 	file.set_value("progress", "best", best)
 	file.set_value("progress", "endless", endless)
@@ -349,13 +406,16 @@ func _load_progress() -> void:
 	var file := ConfigFile.new()
 	var saved := 1
 	if file.load(SAVE_PATH) == OK:
-		# Version 2 added twelve levels after the third, version 3 twelve more after the fifteenth
+		# Version 2 added twelve levels after the third, version 3 twelve more after the fifteenth,
+		# version 4 three after the twenty-seventh
 		var version: Variant = file.get_value("progress", "version", 1)
 		var moved := func(old: int) -> int:
 			if version is int and version < 2 and old > 3:
 				old += 12
 			if version is int and version < 3 and old > 15:
 				old += 12
+			if version is int and version < 4 and old > 27:
+				old += 3
 			return old
 		var levels: Variant = file.get_value("progress", "endless", {})
 		if levels is Dictionary:
@@ -460,6 +520,15 @@ func _command(command: String, repeated := false) -> void:
 	if command == "menu":
 		sound.play("menu")
 		return menu.open()
+	if command == "full speed":
+		if zen:
+			settings.full_speed = not settings.full_speed
+		elif not waiting_for:
+			settings.full_speed = true
+			race_moves = 0
+			race_levels = 0
+			_start_autopilot()
+		return settings_changed()
 	if zen:
 		# Anything else gives you control, without also making a move
 		if not repeated:
@@ -468,11 +537,9 @@ func _command(command: String, repeated := false) -> void:
 			status_text = "Autopilot off. Your move."
 		return
 	if command == "autopilot":
-		zen = true
-		zen_path.clear()
-		zen_wait = 0.4
-		status_text = "Autopilot is solving this one."
-		return
+		race_moves = 0
+		race_levels = 0
+		return _start_autopilot()
 	if waiting_for:
 		return
 
@@ -505,6 +572,13 @@ func _command(command: String, repeated := false) -> void:
 			_act(BlockLevel.WAIT, repeated)
 
 
+func _start_autopilot() -> void:
+	zen = true
+	zen_path.clear()
+	zen_wait = 0.4
+	status_text = "Autopilot is solving this one."
+
+
 func _act(action: int, repeated := false) -> void:
 	if level.won(state):
 		return
@@ -516,6 +590,15 @@ func _act(action: int, repeated := false) -> void:
 	history.append(state)
 	before = state
 	state = next
+	if racing and zen: # no time for animation, sound or messages
+		moving = 1.0
+		assisted = true
+		race_moves += 1
+		race_count += 1
+		if level.won(state):
+			race_levels += 1
+			_finish()
+		return
 	moving = 0.0
 	change = _compare()
 	_plan_route(action)
@@ -538,7 +621,11 @@ func _act(action: int, repeated := false) -> void:
 	if not change.burned.is_empty():
 		sound.play("burn")
 		notice = "The laser burned up a block. Press U to take that back."
-	elif level.power_cell(state) in level.gates and not level.gates_open(state) and level.gates_open(before):
+	elif level.coat(before) and not level.coat(state):
+		notice = "The coat has worn off."
+	elif level.coat(state) > level.coat(before):
+		sound.play("switch")
+	elif level.tubes.is_empty() and level.power_cell(state) in level.gates and not level.gates_open(state) and level.gates_open(before):
 		notice = "The laser cannot burn this one, but it is stuck until the laser is off."
 
 
@@ -611,8 +698,9 @@ func _compare() -> Dictionary:
 	if has and not had:
 		result.lifted = (before & 255) + (1 if before & BlockLevel.FACING_RIGHT else -1)
 		olds.erase(result.lifted)
-	var old_cell := level.power_cell(before)
-	var new_cell := level.power_cell(state)
+	# A coat comes and goes, so a coated block is matched like any other
+	var old_cell := level.power_cell(before) if level.tubes.is_empty() else 0
+	var new_cell := level.power_cell(state) if level.tubes.is_empty() else 0
 	if new_cell:
 		news.erase(new_cell)
 		if old_cell:
@@ -670,6 +758,9 @@ func _zen_step() -> void:
 	if level.won(state):
 		go_to(number + 1)
 		return
+	if zen_path.is_empty() and state == level.start and not known_path.is_empty():
+		zen_path = known_path.duplicate()
+		known_path.clear() # should it not work after all, the solver takes over
 	if zen_path.is_empty():
 		if not solver.is_started():
 			solver_level = level
@@ -691,7 +782,7 @@ func _zen_step() -> void:
 		zen_path = solution.path
 	_act(zen_path[0])
 	zen_path.remove_at(0)
-	zen_wait = 2.0 if level.won(state) else ZEN_STEP_TIME * slow
+	zen_wait = 0.0 if racing else 2.0 if level.won(state) else ZEN_STEP_TIME * slow
 
 
 # ---------- Drawing ----------
@@ -790,6 +881,12 @@ func _sprite(rows: Array[int], at: Vector2, colour: Color, fill := Color.TRANSPA
 
 func _draw_block(at: Vector2, power := false) -> void:
 	var colour := Neon.PINK if power else Neon.CYAN
+	if power and not level.tubes.is_empty():
+		_sprite(BLOCK, at, COATING, Color("#6a5f9a"))
+		for i in level.coat(state): # what is left of the coat
+			_bit(at, 1 + 2 * i, 6, 2 if i == 2 else 1, 1, Neon.PINK)
+		lamps.append([at + Vector2(0.5, 0.5), 1.9, Color(COATING, 0.3)])
+		return
 	if power and level.is_prism:
 		_sprite(PRISM, at, Color("#fffbe0"), Color("#8a6a1c"))
 		lamps.append([at + Vector2(0.5, 0.5), 1.9, Color(LIGHT, 0.3)])
@@ -825,9 +922,10 @@ func _draw_machinery() -> void:
 		_bit(_cell(plate), 1, 7 if down else 6, 6, 1 if down else 2, Neon.CYAN if down else Neon.AMBER)
 		lamps.append([_cell(plate) + Vector2(0.5, 0.9), 1.2, Color(Neon.CYAN if down else Neon.AMBER, 0.3)])
 	var open := not level.gates.is_empty() and level.gates_open(state)
+	var shield := (state & 255) - level.width if level.carries_power_cell(state) and not level.tubes.is_empty() and not level.plates_down(state) else 0
 	for gate in level.gates: # a laser beam from top to bottom, only a trace of it when open
 		var at := _cell(gate)
-		if open:
+		if open and not (gate < shield): # a coated block overhead stops it there
 			_bit(at, 3.5, 0, 1, 8, Color(Neon.PINK, 0.2))
 		else:
 			var strength := 0.85 + 0.15 * sin(seconds * 14.0)
@@ -889,6 +987,17 @@ func _draw_more_machinery() -> void:
 		var size := 1 + int(seconds * 4.0) % 3 # rings run inwards
 		_bit(at, 1 + size, 1 + size, 6 - 2 * size, 6 - 2 * size, Color(RING, 0.35))
 		lamps.append([at + Vector2(0.5, 0.5), 2.0 + 0.2 * sin(seconds * 3.0), Color(RING, 0.35)])
+
+	for tube in level.tubes:
+		var at := _cell(tube)
+		_bit(at, 1, 7, 6, 1, Color(COATING, 0.8)) # a puddle
+		for i in 3:
+			var fall := fposmod(seconds * 1.3 + i / 3.0, 1.0)
+			_bit(at, [3, 4, 3][i], -10 + fall * 17.0, 1, 2, Color(COATING, 0.9))
+		_bit(at, 1, -16, 6, 4, Color("#7b6bb0"))
+		_bit(at, 2, -12, 4, 2, Color("#a99ae0"))
+		_bit(at, 2, -16, 1, 4, Color("#c9bdf5"))
+		lamps.append([at + Vector2(0.5, 0.5), 1.5, Color(COATING, 0.2)])
 
 	for spring in level.springs:
 		var at := _cell(spring)
@@ -1033,7 +1142,7 @@ func _draw_header() -> void:
 	_text(Vector2(545, 65), _clock(play_time), 18, Neon.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 75)
 	_text(Vector2(625, 65), "%d moves" % history.size(), 18, Neon.CYAN, HORIZONTAL_ALIGNMENT_RIGHT, 115)
 	# Like the calculator's buttons: violet normally, pink when switched on
-	Neon.button(hud, font, AUTOPILOT_BUTTON, "Autopilot on" if zen else "Autopilot off", 16, zen)
+	Neon.button(hud, font, AUTOPILOT_BUTTON, "Full speed" if racing else "Autopilot on" if zen else "Autopilot off", 16, zen)
 	Neon.button(hud, font, MENU_BUTTON, "Menu (Esc)", 16, false)
 
 
@@ -1045,11 +1154,12 @@ func _clock(seconds: float) -> String:
 func _draw_status() -> void:
 	Neon.panel(hud, Rect2(42, 580, 1016, 80))
 	var warn := notice != "" and not zen
-	_text(Vector2(68, 608), notice if warn else status_text, 18, Neon.AMBER if warn else Neon.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 960)
+	var race_text := "Full speed: %d moves a second. %d levels solved in %d moves." % [race_speed, race_levels, race_moves]
+	_text(Vector2(68, 608), notice if warn else race_text if racing and not waiting_for else status_text, 18, Neon.AMBER if warn else Neon.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 960)
 	if best.has(number) and not warn:
 		_text(Vector2(760, 608), "Your best: %d moves, %s" % [best[number].moves, _clock(best[number].time)], 16, Neon.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 272)
 	if zen:
-		_text(Vector2(68, 641), "Press any key to take over.", 15, Neon.MUTED)
+		_text(Vector2(68, 641), "F changes the speed. Any other key lets you take over.", 15, Neon.MUTED)
 		return
 	var x := 68.0
 	for key: Array in [["← →", "walk"], ["↑", "climb"], ["↓ / Space", "lift, drop"], ["U", "undo"], ["R", "restart"], ["N", "next"], ["P", "back"], ["Z", "autopilot"]]:

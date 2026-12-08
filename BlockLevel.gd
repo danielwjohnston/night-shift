@@ -6,6 +6,7 @@ extends RefCounted
 ## bit 58 belts stopped, bits 59-60 the beat. Cells are numbered row by row; cell 0 is always a wall,
 ## so 0 means "no block". Ordinary blocks are kept lowest first. If the level has a power cell it has
 ## the first place to itself, which is empty while it is being carried. A prism works the same way.
+## With a coating tube, that place is for the one coated block, and bits 61-62 say how much coat is left.
 ## Levels with cracked floors have at most five blocks; the sixth place says which pieces are gone.
 ##
 ## The world only changes when the player makes a move, so every level can be solved and checked.
@@ -20,6 +21,8 @@ const BROKEN_SHIFT := 50
 const STOPPED := 1 << 58
 const BEAT_SHIFT := 59
 const CORE := (1 << 58) - 1
+const COAT_SHIFT := 61
+const COAT := 3 # how many moves in a laser a new coat lasts
 const JUMP := 4 # how high a spring throws you, or half of that with something in your hands
 
 var width := 0
@@ -42,6 +45,8 @@ var emitters := {} # { and }: cell -> -1 or 1, where the light beam goes
 var receivers: Array[int] = [] # R: light on all of them...
 var light_bridges: Array[int] = [] # L: ...makes these solid
 var is_prism := false # M: the special block is a prism, which turns the beam upwards
+var tubes: Array[int] = [] # U: coats a block that is put or carried here
+var touchy := PackedByteArray() # 1 where the player being there can change something else
 var all_blocks := (1 << 48) - 1
 var special := false # has any of the above
 var exhausted := false # the last solve() looked at every position there is
@@ -83,6 +88,7 @@ func parse(text: String) -> bool:
 					cell_at = cell
 					is_prism = true
 				"T": portals.append(cell)
+				"U": tubes.append(cell)
 				"j": springs.append(cell)
 				"L": light_bridges.append(cell)
 				"c", "R", "{", "}":
@@ -106,10 +112,18 @@ func parse(text: String) -> bool:
 					walls[cell] = 1
 					belts[cell] = 1 if mark == ")" else -1
 				_: return false
-	has_cell = cell_at != 0
-	if door == 0 or player == 0 or blocks.size() + int(has_cell) + int(not cracked.is_empty()) > MAX_BLOCKS or (has_cell and not is_prism) != (socket != 0) or cracked.size() > 8 or portals.size() not in [0, 2] or plates.is_empty() != gates.is_empty():
+	has_cell = cell_at != 0 or not tubes.is_empty()
+	if door == 0 or player == 0 or blocks.size() + int(has_cell) + int(not cracked.is_empty()) > MAX_BLOCKS or (cell_at != 0 and not is_prism) != (socket != 0) or (cell_at != 0 and not tubes.is_empty()) or cracked.size() > 8 or portals.size() not in [0, 2] or (gates.is_empty() and not plates.is_empty()):
 		return false
 	can_wait = not (belts.is_empty() and bridges.is_empty() and late_bridges.is_empty())
+	touchy.resize(width * height)
+	touchy.fill(0)
+	for cells: Array in [plates, gates, portals, springs, tubes, switches, light_bridges]:
+		for cell: int in cells:
+			touchy[cell] = 1
+	for cells: Array in [cracked, belts.keys()]:
+		for cell: int in cells:
+			touchy[cell - width] = 1
 	special = can_wait or has_cell or not (gates.is_empty() and cracked.is_empty() and portals.is_empty() and springs.is_empty() and emitters.is_empty())
 	if not cracked.is_empty():
 		all_blocks = (1 << 40) - 1
@@ -134,7 +148,12 @@ func power_cell(state: int) -> int:
 
 
 func carries_power_cell(state: int) -> bool:
-	return has_cell and state & CARRYING != 0 and power_cell(state) == 0
+	return has_cell and state & CARRYING != 0 and power_cell(state) == 0 and (tubes.is_empty() or coat(state) > 0)
+
+
+## How much longer the coated block can stand a laser; 0 if there is no coated block.
+func coat(state: int) -> int:
+	return (state >> COAT_SHIFT) & 3
 
 
 func powered(state: int) -> bool:
@@ -189,14 +208,23 @@ func _lit(blocks: Array[int], prism: int, gone: int) -> bool:
 	return true
 
 
+func plates_down(state: int) -> bool:
+	return _plates_down(state & 255, blocks_of(state))
+
+
 func gates_open(state: int) -> bool:
 	return _pressed(state & 255, blocks_of(state))
 
 
 ## The gates are lasers. For safety they also stay off while the player is in one.
 func _pressed(player: int, blocks: Array[int]) -> bool:
-	if player in gates:
-		return true
+	return player in gates or _plates_down(player, blocks)
+
+
+## Lasers without any plates are always on.
+func _plates_down(player: int, blocks: Array[int]) -> bool:
+	if plates.is_empty():
+		return gates.is_empty()
 	for plate in plates:
 		if plate != player and plate not in blocks:
 			return false
@@ -289,17 +317,47 @@ func _move(state: int, action: int, solid: PackedByteArray) -> int:
 ## The player's move, then the world's: the beat goes on, belts carry things, whatever has lost its
 ## footing falls, and then springs and teleporters do their work.
 func _move_special(state: int, action: int) -> int:
+	var blocks := blocks_of(state)
+	var solid := _solid(state & 255, state & CARRYING != 0, blocks, beat(state), power_cell(state), broken(state), coat(state))
+	return _step(state, action, blocks, solid, _is_calm(state, blocks))
+
+
+## True if just walking away from here cannot change anything but the player's place.
+func _is_calm(state: int, blocks: Array[int]) -> bool:
+	var player := state & 255
+	if touchy[player] or touchy[player - width] or not (bridges.is_empty() and late_bridges.is_empty()):
+		return false
+	if (player - width) in blocks or (state & CARRYING and (player - 2 * width) in blocks):
+		return false # it would come down
+	if not belts.is_empty() and not state & STOPPED:
+		for block in blocks:
+			if belts.has(block + width):
+				return false
+	return not (coat(state) and power_cell(state) in gates)
+
+
+func _step(state: int, action: int, old_blocks: Array[int], start_solid: PackedByteArray, calm: bool) -> int:
+	if calm and action < USE:
+		var walked := _move(state, action, start_solid)
+		if walked < 0:
+			return -1
+		var at := walked & 255
+		while at != door and not start_solid[at + width]:
+			at += width
+		if not touchy[at]:
+			return (walked & ~255) | at
+
 	var beat_now := beat(state)
 	var gone := broken(state)
-	var core := state & CORE & ~(gone << BROKEN_SHIFT)
+	var layers := coat(state)
+	var core := state & (CORE | 3 << COAT_SHIFT) & ~(gone << BROKEN_SHIFT)
 	var old_player := state & 255
-	var old_blocks := blocks_of(state)
 	var next := core
 	if action == WAIT:
 		if not can_wait:
 			return -1
 	else:
-		next = _move(core, action, _solid(old_player, core & CARRYING != 0, old_blocks, beat_now, power_cell(core), gone))
+		next = _move(core, action, start_solid)
 		if next < 0:
 			return -1
 
@@ -314,7 +372,7 @@ func _move_special(state: int, action: int) -> int:
 		gone |= 1 << cracked.find(old_player + width)
 
 	if not belts.is_empty() and not stopped:
-		var solid := _solid(player, carrying, blocks, beat_now, cell_at, gone)
+		var solid := _solid(player, carrying, blocks, beat_now, cell_at, gone, layers)
 		for direction: int in [1, -1]:
 			blocks.sort()
 			if direction == 1:
@@ -342,7 +400,7 @@ func _move_special(state: int, action: int) -> int:
 				for gate in gates:
 					if gate != cell_at:
 						blocks.erase(gate)
-			solid = _solid(player, carrying, blocks, beat_now, cell_at, gone)
+			solid = _solid(player, carrying, blocks, beat_now, cell_at, gone, layers)
 			blocks.sort()
 			for i in range(blocks.size() - 1, -1, -1):
 				var below := blocks[i] + width
@@ -375,17 +433,31 @@ func _move_special(state: int, action: int) -> int:
 			if not solid[to] and not (carrying and solid[to - width]):
 				player = to
 
+	if not tubes.is_empty():
+		if layers and not _plates_down(player, blocks) and (cell_at in gates or (carrying and not cell_at and player in gates)):
+			layers -= 1
+			if not layers:
+				cell_at = 0 # an ordinary block again
+		if carrying and player in tubes: # the newest coat is the only one that holds
+			cell_at = 0
+			layers = COAT
+		else:
+			for tube in tubes:
+				if tube in blocks and tube not in old_blocks:
+					cell_at = tube
+					layers = COAT
+
 	if player in switches and player != old_player:
 		stopped ^= STOPPED
 	if cell_at:
 		blocks.erase(cell_at)
-	return player | (next & (FACING_RIGHT | CARRYING)) | _pack(blocks, cell_at) | (gone << BROKEN_SHIFT) | stopped | (beat_now << BEAT_SHIFT)
+	return player | (next & (FACING_RIGHT | CARRYING)) | _pack(blocks, cell_at) | (gone << BROKEN_SHIFT) | stopped | (beat_now << BEAT_SHIFT) | (layers << COAT_SHIFT)
 
 
 ## Where a spring at this cell throws the player, before falling.
 func jump_from(spring: int, state: int) -> int:
 	var carrying := state & CARRYING != 0
-	var solid := _solid(state & 255, carrying, blocks_of(state), beat(state), power_cell(state), broken(state))
+	var solid := _solid(state & 255, carrying, blocks_of(state), beat(state), power_cell(state), broken(state), coat(state))
 	return _jump(spring, carrying, 1 if state & FACING_RIGHT else -1, solid)
 
 
@@ -405,12 +477,13 @@ func _jump(player: int, carrying: bool, ahead: int, solid: PackedByteArray) -> i
 
 
 ## Bridges never appear inside the player.
-func _solid(player: int, carrying: bool, blocks: Array[int], beat_now: int, cell_at: int, gone: int) -> PackedByteArray:
+func _solid(player: int, carrying: bool, blocks: Array[int], beat_now: int, cell_at: int, gone: int, layers: int) -> PackedByteArray:
 	var solid := walls.duplicate()
 	for i in cracked.size():
 		if gone & 1 << i:
 			solid[cracked[i]] = 0
-	if not gates.is_empty() and not _pressed(player, blocks):
+	# A coated block overhead keeps the laser off you
+	if not gates.is_empty() and not (layers and carrying and not cell_at) and not _pressed(player, blocks):
 		for gate in gates:
 			solid[gate] = 1
 	for bridge in (bridges if beat_now < 2 else late_bridges):
@@ -426,11 +499,26 @@ func _solid(player: int, carrying: bool, blocks: Array[int], beat_now: int, cell
 	return solid
 
 
+## A solution as text, one digit for each move, and back.
+static func path_text(path: PackedByteArray) -> String:
+	var text := ""
+	for action in path:
+		text += str(action)
+	return text
+
+
+static func path_from(text: String) -> PackedByteArray:
+	var path := PackedByteArray()
+	for digit in text:
+		path.append(clampi(digit.to_int(), LEFT, WAIT))
+	return path
+
+
 ## Finds a way to the door with the fewest moves and, among those, the fewest lifts.
 ## Positions are explored in layers, one move at a time, so the first layer with the door is the minimum.
 ## Returns {"path": actions, "lifts": number}, or an empty dictionary if there is no way
-## (or more than `limit` positions would be needed).
-func solve(from: int, limit: int) -> Dictionary:
+## (or more than `limit` positions, or `deepest` moves, would be needed).
+func solve(from: int, limit: int, deepest := 100000) -> Dictionary:
 	exhausted = false
 	if won(from):
 		return {"path": PackedByteArray(), "lifts": 0}
@@ -442,16 +530,23 @@ func solve(from: int, limit: int) -> Dictionary:
 	var solid := walls.duplicate()
 	var first := 0
 	var choices := 5 if can_wait else 4
-	while first < states.size() and states.size() <= limit and not cancelled:
+	var depth := 0
+	while first < states.size() and states.size() <= limit and depth < deepest and not cancelled:
+		depth += 1
 		var end := states.size()
 		var best := -1
 		for index in range(first, end):
 			var state := states[index]
-			if not special:
-				for block in blocks_of(state):
+			var blocks := blocks_of(state)
+			var calm := false
+			if special:
+				solid = _solid(state & 255, state & CARRYING != 0, blocks, beat(state), power_cell(state), broken(state), coat(state))
+				calm = _is_calm(state, blocks)
+			else:
+				for block in blocks:
 					solid[block] = 1
 			for action in choices:
-				var next := _move_special(state, action) if special else _move(state, action, solid)
+				var next := _step(state, action, blocks, solid, calm) if special else _move(state, action, solid)
 				if next < 0:
 					continue
 				var count := lifts[index] + (1 if next & CARRYING and not state & CARRYING else 0)
@@ -472,7 +567,7 @@ func solve(from: int, limit: int) -> Dictionary:
 				if next & 255 == door and won(next) and (best < 0 or lifts[known] < lifts[best]):
 					best = known
 			if not special:
-				for block in blocks_of(state):
+				for block in blocks:
 					solid[block] = 0
 		if best >= 0:
 			var path := PackedByteArray()
