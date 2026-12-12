@@ -6,6 +6,7 @@ const LevelMaker := preload("res://LevelMaker.gd")
 const Levels := preload("res://Levels.gd")
 const Neon := preload("res://Neon.gd")
 const Settings := preload("res://Settings.gd")
+const Shift := preload("res://Shift.gd")
 
 const SAVE_PATH := "user://progress.cfg"
 const KEPT_LEVELS := 20 # endless levels you can go back to
@@ -114,6 +115,13 @@ var stage_wanted := 0.0
 var fog := 0.0
 var lightning := 8.0 # seconds until the next flash
 var flash := 0.0
+var room := -1 # which of the linked rooms in Shift.gd this is, or -1 for an ordinary level
+var sent := 0 # how many blocks went down the chute
+var freight_moves := 0
+var slide := 1.0 # how far the view has moved from one linked room to the next
+var arrived := 0.0 # how many of the sent blocks have come out of the chute, for drawing
+var upstairs: BlockLevel # the room above, while the view moves
+var upstairs_state := 0
 var lamps: Array[Array] = [] # what gives off light in the level, for Effects.gd
 
 @onready var effects := $Effects
@@ -168,6 +176,7 @@ func _process(delta: float) -> void:
 		return
 	effects.advance(delta)
 	_move_sky(delta)
+	_move_view(delta)
 	moving = minf(1.0, moving + delta / (ZEN_STEP_TIME if zen else STEP_TIME) / slow)
 	_check_stuck(delta)
 	if not history.is_empty() and not level.won(state) and get_window().has_focus():
@@ -228,6 +237,8 @@ func _update_race(delta: float) -> void:
 		if race:
 			_free_frames()
 			zen_wait = 0.0
+			slide = 1.0
+			arrived = sent
 			route.clear()
 			effects.clear()
 		else:
@@ -285,6 +296,8 @@ func go_to(wanted: int) -> void:
 			best.erase(wanted - KEPT_LEVELS)
 	waiting_for = 0
 	number = wanted
+	room = -1
+	slide = 1.0
 	level = BlockLevel.new()
 	level.parse(entry.map)
 	fewest = entry.fewest
@@ -298,10 +311,60 @@ func go_to(wanted: int) -> void:
 		_save_progress()
 
 
+## Goes to one of the linked rooms. Your place in the ordinary levels stays as it is.
+func open_room(wanted: int) -> void:
+	var going_down := wanted == 1
+	if going_down:
+		upstairs = level
+		upstairs_state = state
+		sent = level.sent(state)
+		freight_moves = history.size()
+	else:
+		sent = 0
+	waiting_for = 0
+	room = wanted
+	level = BlockLevel.new()
+	level.parse(Shift.map(room, sent))
+	fewest = Shift.ROOMS[1].fewest[sent] if going_down else Shift.ROOMS[0].fewest.min()
+	hint = "%s came down the chute." % Shift.amount(sent) if going_down else Shift.ROOMS[0].hint
+	known_path.clear()
+	_set_sky()
+	_restart()
+	_fit_level()
+	effects.clear()
+	slide = 1.0
+	if going_down and not racing:
+		slide = 0.0
+		arrived = 0.0
+		zen_wait = 2.2
+
+
+func _next_level() -> void:
+	if room < 0:
+		go_to(number + 1)
+	else:
+		open_room(1 - room)
+
+
+## Down to the next linked room, where the blocks then come out of the chute.
+func _move_view(delta: float) -> void:
+	if slide < 1.0:
+		slide = minf(1.0, slide + delta / 1.1)
+	elif room == 1 and arrived < sent:
+		var landed := int(arrived)
+		arrived = minf(sent, arrived + delta / 0.4)
+		if int(arrived) > landed:
+			sound.play("drop")
+			var pile := level.blocks_of(level.start).filter(func(block: int) -> bool: return block % level.width == Shift.CHUTE)
+			effects.dust(_cell(pile[-1 - landed]), 0.0)
+
+
 ## The shift runs from sunset to dawn: once through the hand-picked levels, then again every 15 endless ones.
 func _set_sky() -> void:
 	var sky: Array
-	if number <= Levels.ALL.size():
+	if room >= 0:
+		sky = [0.7, "9 PM", "Clear"]
+	elif number <= Levels.ALL.size():
 		sky = {
 			"Blocks": [0.0, "7 PM", "Clear"], "Gates": [1.0, "9 PM", "Clear"], "Power": [1.5, "10 PM", "Rain"],
 			"Belts": [2.0, "Midnight", "Fog"], "Timing": [2.4, "1 AM", "Storm"], "Cracks": [2.7, "2 AM", "Clear"],
@@ -368,6 +431,7 @@ func _moved() -> void:
 	notice = ""
 	checked = -1
 	still = 0.0
+	arrived = sent
 
 
 ## When you stop to think, finds out in the background whether the door can still be reached.
@@ -540,16 +604,22 @@ func _command(command: String, repeated := false) -> void:
 		race_moves = 0
 		race_levels = 0
 		return _start_autopilot()
-	if waiting_for:
+	if waiting_for or slide < 1.0:
+		return
+	if room >= 0 and command == "next" and not level.won(state):
+		notice = "Finish this room first. The next one depends on it."
 		return
 
 	match command:
 		"restart":
 			_restart()
 		"next":
-			go_to(number + 1)
+			_next_level()
 		"previous":
-			go_to(number - 1)
+			if room == 1:
+				open_room(0)
+			else:
+				go_to(number - 1 if room < 0 else number)
 		"undo", "back":
 			if not history.is_empty() and not level.won(state):
 				state = history.pop_back()
@@ -561,7 +631,7 @@ func _command(command: String, repeated := false) -> void:
 				if command != "accept":
 					_act(BlockLevel.USE, repeated)
 			elif command != "down":
-				go_to(number + 1)
+				_next_level()
 		"left":
 			_act(BlockLevel.LEFT, repeated)
 		"right":
@@ -614,6 +684,8 @@ func _act(action: int, repeated := false) -> void:
 		sound.play("climb" if action == BlockLevel.UP else "step")
 	if level.special and (level.gates_open(state) != level.gates_open(before) or level.belts_run(state) != level.belts_run(before) or level.powered(state) != level.powered(before)):
 		sound.play("switch")
+	if not change.sent.is_empty() and action != BlockLevel.USE:
+		sound.play("drop")
 	if level.lit(state) != level.lit(before):
 		sound.play("switch")
 	if level.broken(state) != level.broken(before):
@@ -688,13 +760,14 @@ func _show_effects() -> void:
 		effects.celebrate(_cell(level.door))
 
 
-## Works out which block went where: {"pairs": [[from, to]], "lifted": cell or 0, "dropped": cell or 0, "burned": cells}
+## Works out which block went where: {"pairs": [[from, to]], "lifted": cell or 0, "dropped": cell or 0, "burned": cells,
+## "sent": where the blocks that went down the chute came from, 0 for the player's hands}
 func _compare() -> Dictionary:
 	var olds := level.blocks_of(before)
 	var news := level.blocks_of(state)
 	var had := before & BlockLevel.CARRYING != 0
 	var has := state & BlockLevel.CARRYING != 0
-	var result := {"pairs": [], "lifted": 0, "dropped": 0, "burned": []}
+	var result := {"pairs": [], "lifted": 0, "dropped": 0, "burned": [], "sent": []}
 	if has and not had:
 		result.lifted = (before & 255) + (1 if before & BlockLevel.FACING_RIGHT else -1)
 		olds.erase(result.lifted)
@@ -708,7 +781,19 @@ func _compare() -> Dictionary:
 			result.pairs.append([old_cell, new_cell])
 		else:
 			result.dropped = new_cell
-	var lost := olds.size() + int(had and not has and not result.dropped) - news.size()
+	for i in level.sent(state) - level.sent(before):
+		var top: int = level.chutes[0] - level.width
+		var ahead := (before & 255) + (1 if before & BlockLevel.FACING_RIGHT else -1)
+		if had and not has and not level.carries_power_cell(before) and 0 not in result.sent and ahead % level.width == top % level.width:
+			result.sent.append(0)
+			continue
+		var nearest := olds[0]
+		for block in olds:
+			if _cell(block).distance_squared_to(_cell(top)) < _cell(nearest).distance_squared_to(_cell(top)):
+				nearest = block
+		olds.erase(nearest)
+		result.sent.append(nearest)
+	var lost := olds.size() + int(had and not has and not result.dropped and 0 not in result.sent) - news.size()
 	for block: int in olds.duplicate():
 		if lost > 0 and block in level.gates:
 			lost -= 1
@@ -743,7 +828,14 @@ func _finish() -> void:
 	var moves := history.size()
 	var verdict := "the fewest possible!" if moves <= fewest else "the fewest possible is %d." % fewest
 	status_text = "Solved in %d moves, %s" % [moves, verdict]
+	if room == 0:
+		status_text += " %s went down the chute." % Shift.amount(level.sent(state))
+	elif room == 1:
+		status_text = "Freight %d + Reclamation %d = %d moves. The fewest for both together is %d." % [freight_moves, moves, freight_moves + moves, Shift.fewest_together()]
 	if zen:
+		return
+	if room >= 0:
+		status_text += " Press Enter to go down." if room == 0 else " Press Enter to try again."
 		return
 	status_text += " Press Enter for the next level."
 	if assisted:
@@ -756,7 +848,7 @@ func _finish() -> void:
 
 func _zen_step() -> void:
 	if level.won(state):
-		go_to(number + 1)
+		_next_level()
 		return
 	if zen_path.is_empty() and state == level.start and not known_path.is_empty():
 		zen_path = known_path.duplicate()
@@ -795,7 +887,97 @@ func _draw() -> void:
 	_draw_horizon()
 	if fog > 0.0:
 		_draw_fog()
+	if room < 0:
+		_draw_level()
+	else:
+		_draw_rooms()
+
+
+## The linked rooms are one building: while the view moves, the room above is still there.
+func _draw_rooms() -> void:
+	var home := origin
+	var down := smoothstep(0.0, 1.0, slide)
+	var floor_height := level.height * tile
+	if slide < 1.0:
+		var now := [level, state, before, change]
+		level = upstairs
+		state = upstairs_state
+		before = state
+		change = _compare()
+		room = 0
+		origin.y = roundf(home.y - down * floor_height)
+		_draw_backdrop()
+		_draw_level(false)
+		room = 1
+		level = now[0]
+		state = now[1]
+		before = now[2]
+		change = now[3]
+		origin.y += floor_height
+	_draw_backdrop()
 	_draw_level()
+	if slide < 1.0:
+		lamps.clear() # they would be in the wrong place
+	origin = home
+
+
+## A rectangle measured in cells.
+func _area(x: float, y: float, w: float, h: float, colour: Color) -> void:
+	draw_rect(Rect2(origin + Vector2(x, y) * tile, Vector2(w, h) * tile), colour)
+
+
+## The inside of a linked room, and the earth that Reclamation is dug into.
+func _draw_backdrop() -> void:
+	var look: Dictionary = Shift.ROOMS[room]
+	var wall: Color = look.wall
+	var trim := Color(look.bricks, 0.35)
+	var side := (origin.x + margin.x) / tile + 1.0
+	var width := level.width
+	var top := level.height if room == 0 else 0 if slide < 1.0 else -level.height
+	_area(-side, top, width + 2.0 * side, 3 * level.height, Color("#0b0718"))
+	if room == 0:
+		# A big window in the hall, with the sky behind it
+		_area(0, 0, width, 1.6, wall)
+		_area(0, 1.6, 1.5, 3.0, wall)
+		_area(7.5, 1.6, width - 7.5, 3.0, wall)
+		_area(0, 4.6, width, level.height - 4.6, wall)
+		for i in 4:
+			_area(1.5 + i * 1.94, 1.6, 0.12, 3.0, trim)
+		for y: float in [1.6, 3.05, 4.5]:
+			_area(1.5, y, 5.95, 0.1, trim)
+		_sign(Vector2(4.5, 5.35), "FREIGHT", 22, trim)
+	else:
+		_area(0, 0, width, level.height, wall)
+		for pipe: Array in [[1.7, 0.22], [2.15, 0.12]]:
+			_area(1, pipe[0], width - 2, pipe[1], Color(look.bricks, 0.16))
+		for x in range(2, width - 1, 4):
+			_area(x, 1.55, 0.18, 0.85, Color(look.bricks, 0.22))
+		_sign(Vector2(7.2, 3.7), "RECLAMATION", 22, trim)
+
+
+func _sign(centre: Vector2, text: String, size: int, colour: Color) -> void:
+	draw_string(font, origin + centre * tile - Vector2(200, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, colour)
+
+
+## The same chute from both sides: SCRAP upstairs, INCOMING downstairs.
+func _draw_chute() -> void:
+	var steel := Color("#b9a9d8")
+	var first := _cell(level.chutes[0]).y if room == 0 else 0.0
+	var last := float(level.height) if room == 0 else 1.5
+	_area(Shift.CHUTE, first, 1, last - first, Color("#3a2c58"))
+	_area(Shift.CHUTE + 0.125, first, 0.75, last - first, Color("#080412"))
+	for x: float in [0.0, 0.875]:
+		_area(Shift.CHUTE + x, first, 0.125, last - first, steel)
+	var label_at := Vector2(Shift.CHUTE + 0.5, 4.5 if room == 0 else 2.0)
+	var label := "SCRAP" if room == 0 else "INCOMING"
+	if room == 0: # two flaps that people can walk on
+		var open: bool = not change.sent.is_empty() and moving > 0.4 and moving < 1.0
+		for i in 8:
+			if not open or i in [0, 7]:
+				_area(Shift.CHUTE + i / 8.0, first, 0.125, 0.25, Neon.AMBER if i % 4 < 2 else Color("#8a4a2c"))
+	var half := (_text_width(label, 17) + 18.0) / tile / 2.0
+	_area(label_at.x - half, label_at.y - 0.4, half * 2.0, 0.55, Neon.AMBER)
+	_sign(label_at + Vector2(0, 0.02), label, 17, Color("#1c0840"))
 
 
 ## Drawn by the Hud node, so that light and sparks stay behind it.
@@ -1047,12 +1229,14 @@ func _draw_more_machinery() -> void:
 				_bit(at, x, 0, 2, 1, Color(LIGHT, 0.4))
 
 
-func _draw_level() -> void:
+func _draw_level(with_player := true) -> void:
 	lamps.clear()
 	lamps.append([_cell(level.door) + Vector2(0.5, 0.5), 3.2 + 0.25 * sin(Time.get_ticks_msec() / 450.0), Color("#ffb45c", 0.5 if level.powered(state) else 0.06)])
+	var bricks: Color = Shift.ROOMS[room].bricks if room >= 0 else Neon.PINK
+	var mortar: Color = Shift.ROOMS[room].mortar if room >= 0 else Color("#1c0840")
 	for cell in level.walls.size():
 		if _is_ground(cell) and not (level.belts.has(cell) or level.emitters.has(cell) or cell in level.cracked or cell in level.receivers):
-			_sprite(WALL, _cell(cell), Neon.PINK, Color("#1c0840"))
+			_sprite(WALL, _cell(cell), bricks, mortar)
 
 	_draw_machinery()
 	_draw_more_machinery()
@@ -1089,10 +1273,20 @@ func _draw_level() -> void:
 			spot.y = lerpf(block_from.y, block_to.y, maxf(0.0, t * 2.0 - 1.0) if both else t)
 			if absf(block_from.x - block_to.x) > 1.0: # through a teleporter
 				spot = block_from if t < 0.5 else block_to
+		if room == 1 and arrived < sent and pair[1] % level.width == Shift.CHUTE: # still on its way down
+			var order := roundi(_floor_row(Shift.CHUTE) - spot.y)
+			var fallen := clampf(arrived - order, 0.0, 1.0)
+			spot.y = lerpf(0.0, spot.y, fallen * fallen)
 		_draw_block(spot, level.has_cell and pair[1] == level.power_cell(state))
 	for block: int in change.burned:
 		if t < 1.0: # white-hot, then gone
 			_sprite(BLOCK, _cell(block), Color(1, 0.9, 0.9, 1.0 - t), Color(1, 0.3, 0.4, 0.8 * (1.0 - t)))
+	for block: int in change.sent:
+		if t < 1.0:
+			var hatch := _cell(level.chutes[0])
+			_draw_block(_swing(at if block == 0 else _cell(block) + Vector2.DOWN, hatch, t))
+	if room >= 0:
+		_draw_chute()
 	if change.dropped: # over first, then down
 		var spot := _cell(change.dropped)
 		if change.dropped in level.portals and absf(spot.x - to.x) != 1.0: # in here, out over there
@@ -1106,11 +1300,21 @@ func _draw_level() -> void:
 		carried = _swing(at, _cell(change.lifted), 1.0 - t)
 	if show_carried:
 		_draw_block(carried, power)
+	if not with_player:
+		return
 	# A dark outline keeps the player clear against the bright sun
 	var left := state & BlockLevel.FACING_RIGHT == 0
 	for side: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		_sprite(PLAYER, at + side * 2.0 / tile, Color("#12062e"), Color.TRANSPARENT, left)
 	_sprite(PLAYER, at, Color.WHITE, Color.TRANSPARENT, left)
+
+
+## The row just above the ground in this column.
+func _floor_row(x: int) -> int:
+	var y := level.height - 1
+	while level.walls[y * level.width + x]:
+		y -= 1
+	return y
 
 
 func _swing(player: Vector2, spot: Vector2, amount: float) -> Vector2:
@@ -1122,6 +1326,8 @@ func _swing(player: Vector2, spot: Vector2, amount: float) -> Vector2:
 
 ## Leaves out the ceiling and the side walls above the ground, so the sky shows.
 func _is_ground(cell: int) -> bool:
+	if room >= 0: # these have a roof
+		return level.walls[cell] != 0
 	if cell < level.width:
 		return false
 	var x := cell % level.width
@@ -1136,8 +1342,10 @@ func _draw_header() -> void:
 	Neon.panel(hud, Rect2(42, 20, 1016, 76))
 	var endless_number := number - Levels.ALL.size()
 	var title := "Endless level %d" % endless_number if endless_number > 0 else "Level %d of %d" % [number, Levels.ALL.size()]
+	if room >= 0:
+		title = "Linked room %d of 2" % (room + 1)
 	_text(Vector2(330, 56), title, 19, Neon.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 220)
-	var place: String = Levels.ALL[number - 1].chapter if endless_number <= 0 else weather
+	var place: String = Shift.ROOMS[room].name if room >= 0 else Levels.ALL[number - 1].chapter if endless_number <= 0 else weather
 	_text(Vector2(330, 78), "%s, %s" % [place, hour], 15, Neon.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 220)
 	_text(Vector2(545, 65), _clock(play_time), 18, Neon.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 75)
 	_text(Vector2(625, 65), "%d moves" % history.size(), 18, Neon.CYAN, HORIZONTAL_ALIGNMENT_RIGHT, 115)
@@ -1156,7 +1364,7 @@ func _draw_status() -> void:
 	var warn := notice != "" and not zen
 	var race_text := "Full speed: %d moves a second. %d levels solved in %d moves." % [race_speed, race_levels, race_moves]
 	_text(Vector2(68, 608), notice if warn else race_text if racing and not waiting_for else status_text, 18, Neon.AMBER if warn else Neon.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 960)
-	if best.has(number) and not warn:
+	if room < 0 and best.has(number) and not warn:
 		_text(Vector2(760, 608), "Your best: %d moves, %s" % [best[number].moves, _clock(best[number].time)], 16, Neon.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 272)
 	if zen:
 		_text(Vector2(68, 641), "F changes the speed. Any other key lets you take over.", 15, Neon.MUTED)

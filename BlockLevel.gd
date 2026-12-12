@@ -46,6 +46,8 @@ var receivers: Array[int] = [] # R: light on all of them...
 var light_bridges: Array[int] = [] # L: ...makes these solid
 var is_prism := false # M: the special block is a prism, which turns the beam upwards
 var tubes: Array[int] = [] # U: coats a block that is put or carried here
+var chutes: Array[int] = [] # h: a hatch in the floor; people walk over it, ordinary blocks drop through it
+var supply := 0 # how many ordinary blocks there are at the start
 var touchy := PackedByteArray() # 1 where the player being there can change something else
 var all_blocks := (1 << 48) - 1
 var special := false # has any of the above
@@ -91,6 +93,9 @@ func parse(text: String) -> bool:
 				"U": tubes.append(cell)
 				"j": springs.append(cell)
 				"L": light_bridges.append(cell)
+				"h":
+					walls[cell] = 1
+					chutes.append(cell)
 				"c", "R", "{", "}":
 					walls[cell] = 1
 					if mark == "c":
@@ -115,6 +120,9 @@ func parse(text: String) -> bool:
 	has_cell = cell_at != 0 or not tubes.is_empty()
 	if door == 0 or player == 0 or blocks.size() + int(has_cell) + int(not cracked.is_empty()) > MAX_BLOCKS or (cell_at != 0 and not is_prism) != (socket != 0) or (cell_at != 0 and not tubes.is_empty()) or cracked.size() > 8 or portals.size() not in [0, 2] or (gates.is_empty() and not plates.is_empty()):
 		return false
+	if not chutes.is_empty() and not gates.is_empty():
+		return false # sent() would count burned blocks too
+	supply = blocks.size()
 	can_wait = not (belts.is_empty() and bridges.is_empty() and late_bridges.is_empty())
 	touchy.resize(width * height)
 	touchy.fill(0)
@@ -124,7 +132,7 @@ func parse(text: String) -> bool:
 	for cells: Array in [cracked, belts.keys()]:
 		for cell: int in cells:
 			touchy[cell - width] = 1
-	special = can_wait or has_cell or not (gates.is_empty() and cracked.is_empty() and portals.is_empty() and springs.is_empty() and emitters.is_empty())
+	special = can_wait or has_cell or not (gates.is_empty() and cracked.is_empty() and portals.is_empty() and springs.is_empty() and emitters.is_empty() and chutes.is_empty())
 	if not cracked.is_empty():
 		all_blocks = (1 << 40) - 1
 	start = player | _pack(blocks, cell_at)
@@ -171,6 +179,14 @@ func beat(state: int) -> int:
 ## Which pieces of cracked floor are gone, one bit each.
 func broken(state: int) -> int:
 	return (state >> BROKEN_SHIFT) & 255 if not cracked.is_empty() else 0
+
+
+## How many blocks have gone down the chute.
+func sent(state: int) -> int:
+	if chutes.is_empty():
+		return 0
+	var here := blocks_of(state).size() - int(power_cell(state) != 0)
+	return supply - here - int(state & CARRYING != 0 and not carries_power_cell(state))
 
 
 ## The cells that an emitter's beam passes, up to and including the one that stops it.
@@ -400,6 +416,9 @@ func _step(state: int, action: int, old_blocks: Array[int], start_solid: PackedB
 				for gate in gates:
 					if gate != cell_at:
 						blocks.erase(gate)
+			for chute in chutes:
+				if chute - width != cell_at:
+					blocks.erase(chute - width)
 			solid = _solid(player, carrying, blocks, beat_now, cell_at, gone, layers)
 			blocks.sort()
 			for i in range(blocks.size() - 1, -1, -1):
@@ -518,9 +537,10 @@ static func path_from(text: String) -> PackedByteArray:
 ## Positions are explored in layers, one move at a time, so the first layer with the door is the minimum.
 ## Returns {"path": actions, "lifts": number}, or an empty dictionary if there is no way
 ## (or more than `limit` positions, or `deepest` moves, would be needed).
-func solve(from: int, limit: int, deepest := 100000) -> Dictionary:
+## With `sending`, exactly that many blocks must have gone down the chute.
+func solve(from: int, limit: int, deepest := 100000, sending := -1) -> Dictionary:
 	exhausted = false
-	if won(from):
+	if won(from) and (sending < 0 or sent(from) == sending):
 		return {"path": PackedByteArray(), "lifts": 0}
 	var states := PackedInt64Array([from])
 	var parents := PackedInt32Array([-1])
@@ -537,6 +557,8 @@ func solve(from: int, limit: int, deepest := 100000) -> Dictionary:
 		var best := -1
 		for index in range(first, end):
 			var state := states[index]
+			if sending >= 0 and won(state):
+				continue # the door ends the level, so there is nothing after it
 			var blocks := blocks_of(state)
 			var calm := false
 			if special:
@@ -564,7 +586,7 @@ func solve(from: int, limit: int, deepest := 100000) -> Dictionary:
 					lifts[known] = count
 				else:
 					continue
-				if next & 255 == door and won(next) and (best < 0 or lifts[known] < lifts[best]):
+				if next & 255 == door and won(next) and (sending < 0 or sent(next) == sending) and (best < 0 or lifts[known] < lifts[best]):
 					best = known
 			if not special:
 				for block in blocks:

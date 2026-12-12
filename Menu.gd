@@ -54,6 +54,7 @@ func _items() -> Array[Dictionary]:
 				{"text": "Choose a level", "act": _show.bind("levels")},
 				{"text": "Settings", "act": _show.bind("settings")},
 				{"text": "Controls", "act": _show.bind("controls")},
+				{"text": "Linked rooms (test)", "act": func() -> void: close(); game.zen = false; game.open_room(0)},
 				{"text": "Quit", "act": func() -> void: get_tree().quit()},
 			]
 		"settings":
@@ -149,7 +150,7 @@ func point_at(at: Vector2, clicked: bool) -> void:
 
 func _panel_rect() -> Rect2:
 	var size: Vector2 = {
-		"pause": Vector2(420, 400), "settings": Vector2(560, 622),
+		"pause": Vector2(420, 446), "settings": Vector2(560, 622),
 		"levels": Vector2(1000, 518), "controls": Vector2(800, 584),
 	}[page]
 	return Rect2(Vector2(550, 340) - size / 2.0, size)
